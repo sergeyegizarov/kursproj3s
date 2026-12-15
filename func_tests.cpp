@@ -77,8 +77,11 @@ struct ServerFixture {
                        "/tmp/ft_srv_out.log");
     CHECK(pid > 0 && "Failed to launch server process");
     if (pid > 0) {
-      bool started = waitForStr(LOG_FILE, "Client database loaded successfully");
-      CHECK(started && "Server did not report 'Client database loaded successfully' state");
+      bool started =
+          waitForStr(LOG_FILE, "Client database loaded successfully");
+      CHECK(
+          started &&
+          "Server did not report 'Client database loaded successfully' state");
     }
   }
   ~ServerFixture() {
@@ -89,16 +92,20 @@ struct ServerFixture {
       fs::remove("/tmp/ft_srv_out.log");
   }
 };
-//
+static std::string createBadDB(const std::string &content) {
+  std::string path = "/tmp/ft_bad_db_" + std::to_string(std::rand()) + ".conf";
+  std::ofstream f(path);
+  f << content;
+  f.close();
+  return path;
+}
 
 SUITE(FuncAuthSuite) {
   TEST_FIXTURE(ServerFixture, ValidAuth) {
     if (pid <= 0)
       return;
     std::string out = "/tmp/ft_auth_ok.log";
-    int cpid = spawnChecked("./client_uint16_t",
-                            {"-H", "MD5", "-S", "s"},
-                            out);
+    int cpid = spawnChecked("./client_uint16_t", {"-H", "MD5", "-S", "s"}, out);
     bool ok = waitForStr(out, "OK") || waitForStr(out, "connect success");
     CHECK(ok && "Authentication failed for valid user");
     safeKill(cpid);
@@ -106,24 +113,54 @@ SUITE(FuncAuthSuite) {
   TEST_FIXTURE(ServerFixture, InvalidPass) {
     if (pid <= 0)
       return;
-    std::string out = "/tmp/ft_auth_bad.log";
-    int cpid = spawnChecked("./client_uint16_t",
-                            {"-H", "MD5", "-S", "s"},
-                            out);
-    bool err = waitForStr(out, "ERR") || waitForStr(out, "Authentication failed for user");
-    CHECK(err && "Server accepted wrong password");
+    // 1. Создаем БД, где пользователь есть, но пароль НЕВЕРНЫЙ
+    // Клиент всегда шлет P@ssW0rd, а в базе лежит WRONG_PASS_123
+    std::string badDbPath = createBadDB("user:WRONG_PASS_123\n");
+    // 2. Перезапускаем сервер с "плохой" базой
+    safeKill(pid);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    pid = spawnChecked(
+        SERVER_BIN,
+        {"--port", std::to_string(PORT), "--log", LOG_FILE, "--db", badDbPath},
+        "/tmp/ft_srv_out.log");
+    CHECK(pid > 0 && "Failed to restart server with bad DB");
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    // 3. Запускаем стандартного клиента (он сам пошлет user/P@ssW0rd)
+    std::string out = "/tmp/ft_auth_bad_pass.log";
+    int cpid = spawnChecked("./client_uint16_t", {"-H", "MD5", "-S", "ы"}, out);
+    // 4. Проверяем отказ в доступе
+    bool rejected = waitForStr(out, "ERR") || waitForStr(out, "denied") ||
+                    waitForStr(LOG_FILE, "auth fail");
+    CHECK(rejected &&
+          "Server accepted connection despite wrong password in DB");
     safeKill(cpid);
+    if (fs::exists(badDbPath))
+      fs::remove(badDbPath);
   }
   TEST_FIXTURE(ServerFixture, UnknownUser) {
     if (pid <= 0)
       return;
-    std::string out = "/tmp/ft_auth_unk.log";
-    int cpid = spawnChecked("./client_uint16_t",
-                            {"-H", "MD5", "-S", "s"},
-                            out);
-    bool err = waitForStr(out, "ERR") || waitForStr(out, "User not found");
-    CHECK(err && "Server did not reject unknown user");
+    // 1. Создаем БД БЕЗ пользователя "user"
+    std::string emptyUserDb = createBadDB("admin:secret123\nguest:testpass\n");
+    // 2. Перезапуск сервера с новой БД
+    safeKill(pid);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    pid = spawnChecked(SERVER_BIN,
+                       {"--port", std::to_string(PORT), "--log", LOG_FILE,
+                        "--db", emptyUserDb},
+                       "/tmp/ft_srv_out.log");
+    CHECK(pid > 0 && "Failed to restart server with missing user DB");
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    // 3. Стандартный клиент пытается войти как "user"
+    std::string out = "/tmp/ft_auth_unknown.log";
+    int cpid = spawnChecked("./client_uint16_t", {"-H", "MD5", "-S", "c"}, out);
+    // 4. Проверка отказа
+    bool rejected = waitForStr(out, "ERR") || waitForStr(out, "not found") ||
+                    waitForStr(LOG_FILE, "user not found");
+    CHECK(rejected && "Server did not reject unknown user");
     safeKill(cpid);
+    if (fs::exists(emptyUserDb))
+      fs::remove(emptyUserDb);
   }
 }
 
@@ -133,10 +170,7 @@ SUITE(FuncDataSuite) {
       return;
     std::string out = "/tmp/ft_int.log";
     // Тестируем клиент для int16_t
-    int cpid =
-        spawnChecked("./client_int16_t",
-                     {"-H", "MD5", "-S", "s"},
-                     out);
+    int cpid = spawnChecked("./client_int16_t", {"-H", "MD5", "-S", "s"}, out);
     bool ok = waitForStr(out, "result") || waitForStr(out, "average");
     CHECK(ok && "Integer processing failed");
     safeKill(cpid);
@@ -146,10 +180,7 @@ SUITE(FuncDataSuite) {
       return;
     std::string out = "/tmp/ft_float.log";
     // Тестируем клиент для float
-    int cpid =
-        spawnChecked("./client_float",
-                     {"-H", "MD5", "-S", "s"},
-                     out);
+    int cpid = spawnChecked("./client_float", {"-H", "MD5", "-S", "s"}, out);
     bool ok = waitForStr(out, "result") || waitForStr(out, "avg");
     CHECK(ok && "Float processing failed");
     safeKill(cpid);
@@ -159,10 +190,7 @@ SUITE(FuncDataSuite) {
       return;
     std::string out = "/tmp/ft_double.log";
     // Тестируем клиент для double
-    int cpid =
-        spawnChecked("./client_double",
-                     {"-H", "MD5", "-S", "s"},
-                     out);
+    int cpid = spawnChecked("./client_double", {"-H", "MD5", "-S", "s"}, out);
     bool ok = waitForStr(out, "result") || waitForStr(out, "avg");
     CHECK(ok && "Double processing failed");
     safeKill(cpid);
@@ -171,9 +199,7 @@ SUITE(FuncDataSuite) {
     if (pid <= 0)
       return;
     std::string out = "/tmp/ft_empty.log";
-    int cpid = spawnChecked("./client_uint16_t",
-                            {"-H", "MD5", "-S", "s"},
-                            out);
+    int cpid = spawnChecked("./client_uint16_t", {"-H", "MD5", "-S", "s"}, out);
     // Сервер должен либо обработать, либо вернуть ошибку, но не зависнуть
     bool handled = waitForStr(out, "result") || waitForStr(out, "empty") ||
                    waitForStr(out, "ERR");
@@ -189,9 +215,8 @@ SUITE(FuncRobustSuite) {
     bool pass = true;
     for (int i = 0; i < 20; ++i) {
       std::string out = "/tmp/ft_seq_" + std::to_string(i) + ".log";
-      int cpid = spawnChecked("./client_uint16_t",
-                              {"-H", "MD5", "-S", "s"},
-                              out);
+      int cpid =
+          spawnChecked("./client_uint16_t", {"-H", "MD5", "-S", "s"}, out);
       if (!waitForStr(out, "OK") && !waitForStr(out, "result"))
         pass = false;
       safeKill(cpid);
@@ -202,16 +227,13 @@ SUITE(FuncRobustSuite) {
     if (pid <= 0)
       return;
     // Резкий обрыв первого клиента
-    int c1 = spawnChecked("./client_uint16_t",
-                          {"-H", "MD5", "-S", "s"},
+    int c1 = spawnChecked("./client_uint16_t", {"-H", "MD5", "-S", "s"},
                           "/tmp/ft_disc.log");
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     safeKill(c1);
     // Второй клиент должен подключиться успешно
     std::string out2 = "/tmp/ft_rec.log";
-    int c2 = spawnChecked("./client_uint16_t",
-                          {"-H", "MD5", "-S", "s"},
-                          out2);
+    int c2 = spawnChecked("./client_uint16_t", {"-H", "MD5", "-S", "s"}, out2);
     bool ok = waitForStr(out2, "OK") || waitForStr(out2, "result");
     CHECK(ok && "Server failed to recover after disconnect");
     safeKill(c2);
