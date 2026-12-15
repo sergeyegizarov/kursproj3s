@@ -1,15 +1,49 @@
+/**
+ * @file ClientDB.h
+ * @author Егизаров С.А.
+ * @version 1.0
+ * @date 15.12.2026
+ * @brief Модуль работы с базой аутентификационных данных.
+ * @details Реализует хранение пар "логин:пароль" в текстовом формате.
+ *          Обеспечивает поиск учетных записей и валидацию структуры файла.
+ */
 #pragma once
 #include <map>
 #include <string>
+/**
+ * @class ClientDB
+ * @brief Менеджер базы данных клиентов для подсистемы аутентификации.
+ * @details Загружает данные из файла формата user:pass при инициализации.
+ *          Предоставляет O(1) доступ к паролям по имени пользователя.
+ */
 class ClientDB
 {
 private:
-    std::map<std::string, std::string> users;
-    std::string dbFile;
+    std::map<std::string, std::string> users; ///< Хранилище пар логин-пароль
+    std::string dbFile; ///< Путь к файлу базы данных
 
 public:
+    /**
+     * @brief Конструктор с указанием пути к базе данных.
+     * @param[in] path Путь к файлу vcalc.conf или аналогичному.
+     */
     ClientDB(std::string file);
+    /**
+     * @brief Загружает базу данных из файла.
+     * @return true если загрузка прошла успешно, false при ошибке.
+     * @details Парсит файл построчно, игнорируя некорректные строки без разделителя ':'.
+     */
     bool load();
+    /**
+     * @brief Получает пароль указанного пользователя.
+     * @param[in] login Имя пользователя.
+     * @return Строка с паролем или пустая строка, если пользователь не найден.
+     */
     std::string getPassword(std::string login);
+    /**
+     * @brief Проверяет наличие пользователя в базе.
+     * @param[in] login Имя пользователя для поиска.
+     * @return true если пользователь найден, иначе false.
+     */
     bool userExists(std::string login);
 };
