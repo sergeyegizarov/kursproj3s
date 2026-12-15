@@ -113,10 +113,7 @@ SUITE(FuncAuthSuite) {
   TEST_FIXTURE(ServerFixture, InvalidPass) {
     if (pid <= 0)
       return;
-    // 1. Создаем БД, где пользователь есть, но пароль НЕВЕРНЫЙ
-    // Клиент всегда шлет P@ssW0rd, а в базе лежит WRONG_PASS_123
     std::string badDbPath = createBadDB("user:WRONG_PASS_123\n");
-    // 2. Перезапускаем сервер с "плохой" базой
     safeKill(pid);
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     pid = spawnChecked(
@@ -125,10 +122,8 @@ SUITE(FuncAuthSuite) {
         "/tmp/ft_srv_out.log");
     CHECK(pid > 0 && "Failed to restart server with bad DB");
     std::this_thread::sleep_for(std::chrono::seconds(2));
-    // 3. Запускаем стандартного клиента (он сам пошлет user/P@ssW0rd)
     std::string out = "/tmp/ft_auth_bad_pass.log";
     int cpid = spawnChecked("./client_uint16_t", {"-H", "MD5", "-S", "ы"}, out);
-    // 4. Проверяем отказ в доступе
     bool rejected = waitForStr(out, "ERR") || waitForStr(out, "denied") ||
                     waitForStr(LOG_FILE, "auth fail");
     CHECK(rejected &&
@@ -140,9 +135,7 @@ SUITE(FuncAuthSuite) {
   TEST_FIXTURE(ServerFixture, UnknownUser) {
     if (pid <= 0)
       return;
-    // 1. Создаем БД БЕЗ пользователя "user"
     std::string emptyUserDb = createBadDB("admin:secret123\nguest:testpass\n");
-    // 2. Перезапуск сервера с новой БД
     safeKill(pid);
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     pid = spawnChecked(SERVER_BIN,
@@ -151,10 +144,8 @@ SUITE(FuncAuthSuite) {
                        "/tmp/ft_srv_out.log");
     CHECK(pid > 0 && "Failed to restart server with missing user DB");
     std::this_thread::sleep_for(std::chrono::seconds(2));
-    // 3. Стандартный клиент пытается войти как "user"
     std::string out = "/tmp/ft_auth_unknown.log";
     int cpid = spawnChecked("./client_uint16_t", {"-H", "MD5", "-S", "c"}, out);
-    // 4. Проверка отказа
     bool rejected = waitForStr(out, "ERR") || waitForStr(out, "not found") ||
                     waitForStr(LOG_FILE, "user not found");
     CHECK(rejected && "Server did not reject unknown user");
@@ -169,7 +160,6 @@ SUITE(FuncDataSuite) {
     if (pid <= 0)
       return;
     std::string out = "/tmp/ft_int.log";
-    // Тестируем клиент для int16_t
     int cpid = spawnChecked("./client_int16_t", {"-H", "MD5", "-S", "s"}, out);
     bool ok = waitForStr(out, "result") || waitForStr(out, "average");
     CHECK(ok && "Integer processing failed");
@@ -179,7 +169,6 @@ SUITE(FuncDataSuite) {
     if (pid <= 0)
       return;
     std::string out = "/tmp/ft_float.log";
-    // Тестируем клиент для float
     int cpid = spawnChecked("./client_float", {"-H", "MD5", "-S", "s"}, out);
     bool ok = waitForStr(out, "result") || waitForStr(out, "avg");
     CHECK(ok && "Float processing failed");
@@ -189,7 +178,6 @@ SUITE(FuncDataSuite) {
     if (pid <= 0)
       return;
     std::string out = "/tmp/ft_double.log";
-    // Тестируем клиент для double
     int cpid = spawnChecked("./client_double", {"-H", "MD5", "-S", "s"}, out);
     bool ok = waitForStr(out, "result") || waitForStr(out, "avg");
     CHECK(ok && "Double processing failed");
@@ -200,7 +188,6 @@ SUITE(FuncDataSuite) {
       return;
     std::string out = "/tmp/ft_empty.log";
     int cpid = spawnChecked("./client_uint16_t", {"-H", "MD5", "-S", "s"}, out);
-    // Сервер должен либо обработать, либо вернуть ошибку, но не зависнуть
     bool handled = waitForStr(out, "result") || waitForStr(out, "empty") ||
                    waitForStr(out, "ERR");
     CHECK(handled && "Server hung on empty payload");
@@ -226,12 +213,10 @@ SUITE(FuncRobustSuite) {
   TEST_FIXTURE(ServerFixture, DisconnectRecovery) {
     if (pid <= 0)
       return;
-    // Резкий обрыв первого клиента
     int c1 = spawnChecked("./client_uint16_t", {"-H", "MD5", "-S", "s"},
                           "/tmp/ft_disc.log");
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     safeKill(c1);
-    // Второй клиент должен подключиться успешно
     std::string out2 = "/tmp/ft_rec.log";
     int c2 = spawnChecked("./client_uint16_t", {"-H", "MD5", "-S", "s"}, out2);
     bool ok = waitForStr(out2, "OK") || waitForStr(out2, "result");
